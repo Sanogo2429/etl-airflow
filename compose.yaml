@@ -1,0 +1,80 @@
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+  AIRFLOW__WEBSERVER__SECRET_KEY: "supersecretkey123"
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.9.2
+  environment: *airflow-env
+  volumes:
+    - ./dagetl.py:/opt/airflow/dags/dagetl.py
+    - ./connections.json:/opt/airflow/connections.json
+  depends_on: &airflow-depends
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create --username airflow --password airflow --firstname A --lastname A --role Admin --email admin@example.com || true
+        airflow connections import --overwrite /opt/airflow/connections.json
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Pas de container_name ni de port publie : on peut lancer N instances avec
+  #   docker compose up -d --scale http-server=3
+  # Le DNS Docker repartit les requetes vers "http-server" entre les instances.
+  http-server:
+    image: python:3.11-slim
+    working_dir: /srv
+    command:
+      - sh
+      - -c
+      - |
+        cat > data.csv <<'EOF'
+        id,country,request,packet_size
+        1,FR,http://duckduck.fr/1,13
+        2,ES,http://duckduck.es/2,4878
+        3,FR,http://duckduck.fr/3,23
+        4,DE,http://duckduck.de/4,457
+        5,FR,http://duckduck.fr/5,43
+        6,DE,http://duckduck.de/6,857
+        7,FR,http://duckduck.fr/7,13
+        8,GB,http://duckduck.gb/8,457
+        9,GB,http://duckduck.go/9,5157
+        10,US,http://duckduck.us/10,87
+        EOF
+        exec python -m http.server 8000

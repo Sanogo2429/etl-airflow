@@ -1,0 +1,16 @@
+{
+  "postgres_default": {
+    "conn_type": "postgres",
+    "host": "postgres",
+    "schema": "airflow",
+    "login": "airflow",
+    "password": "airflow",
+    "port": 5432
+  },
+  "http_default": {
+    "conn_type": "http",
+    "host": "http-server",
+    "schema": "http",
+    "port": 8000
+  }
+}
